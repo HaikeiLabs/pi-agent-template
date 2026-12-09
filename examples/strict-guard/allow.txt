@@ -1,0 +1,16 @@
+# What Pi may do when the strict guard is on. Everything else is blocked.
+#
+#   command <word> [<word>...]   a command prefix: "command git status" allows
+#                                `git status --short`, not `git push`
+#   folder <absolute path>       Pi may read, write and edit files in it
+#
+# A command's arguments are not checked as paths: "command cat" lets Pi read
+# any file the sandbox allows. Name the narrowest commands you can.
+
+command ls
+command pwd
+command git status
+command git diff
+command git log
+
+folder /sandbox/work

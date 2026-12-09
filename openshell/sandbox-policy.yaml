@@ -1,0 +1,39 @@
+# OpenShell sandbox policy for the agent. ./setup.sh fills in MODEL_HOST,
+# MODEL_PORT, MODEL_BASE (from the Kei model profile) and ALLOWED_IPS, and
+# passes the result to `openshell sandbox create --policy` as a temp file.
+#
+# - Filesystem: the image is read-only; only /sandbox, /tmp and /dev/null are
+#   writable. Landlock is required.
+# - Process: uid and gid 1000.
+# - Network: denied, except Pi (node) to the model endpoint, GET <base>/models
+#   and POST <base>/chat/completions. kei-proxy's routes to the Kei control
+#   plane come from the kei-runtime provider (providers/kei-runtime.yaml),
+#   which also holds the credential.
+version: 1
+filesystem_policy:
+  include_workdir: false
+  read_only: ["/bin", "/usr", "/lib", "/etc", "/proc", "/dev/urandom", "/opt/agent", "/opt/kei", "/opt/kei-lime-pi", "/opt/pi"]
+  read_write: ["/sandbox", "/tmp", "/dev/null"]
+landlock:
+  compatibility: hard_requirement
+process:
+  run_as_user: "1000"
+  run_as_group: "1000"
+network_policies:
+  model:
+    name: model
+    endpoints:
+      - host: "{{MODEL_HOST}}"
+        port: {{MODEL_PORT}}
+        protocol: rest
+        enforcement: enforce
+        {{ALLOWED_IPS}}
+        rules:
+          - allow:
+              method: GET
+              path: "{{MODEL_BASE}}/models"
+          - allow:
+              method: POST
+              path: "{{MODEL_BASE}}/chat/completions"
+    binaries:
+      - path: "/usr/local/bin/node"
