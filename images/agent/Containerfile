@@ -1,0 +1,86 @@
+# The agent's sandbox image for OpenShell: Pi with kei-lime-pi, and kei-proxy.
+# Build from the repository root (./setup.sh does):
+#
+#   podman build -f images/agent/Containerfile -t localhost/pi-agent:dev .
+#
+# kei-proxy and kei-lime-pi are the published releases, checked against the
+# sha256 sums pinned below. Pi comes from a lockfile. No secret is in any
+# layer: the Kei runtime credential reaches the sandbox only as an OpenShell
+# provider placeholder, and the model needs no key.
+
+# Multi-arch index digest (linux/amd64 and linux/arm64).
+ARG NODE_IMAGE=docker.io/library/node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+
+# --- kei-proxy and kei-lime-pi, from the Kei release bucket, pinned by sha256.
+FROM ${NODE_IMAGE} AS kei
+ARG TARGETARCH
+ARG KEI_RELEASES=https://kei-cli-releases.s3.us-east-1.amazonaws.com
+ARG KEI_PROXY_VERSION=0.16.0
+ARG KEI_PROXY_SHA256_ARM64=c729d7dfd0290f7ca030a5bd43f5f0ab301d1f3e81e0cf85561841e9a583211f
+ARG KEI_PROXY_SHA256_AMD64=cd2011536a86baebcea2394ff4e7e9f8c5104b42730e8642c0301c96d2a0d9bc
+ARG KEI_LIME_PI_VERSION=0.1.4
+ARG KEI_LIME_PI_SHA256=3a465c44cccf0444a5880bfc11ce0db21e38d05b96cd6eab8839f317d03687bd
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+WORKDIR /dl
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      arm64) arch=arm64; sum=$KEI_PROXY_SHA256_ARM64 ;; \
+      amd64) arch=x86_64; sum=$KEI_PROXY_SHA256_AMD64 ;; \
+      *) echo "unsupported architecture $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o kei-proxy.tar.gz "$KEI_RELEASES/kei-proxy/$KEI_PROXY_VERSION/kei-proxy_${KEI_PROXY_VERSION}_Linux_${arch}.tar.gz"; \
+    echo "$sum  kei-proxy.tar.gz" | sha256sum -c -; \
+    curl -fsSL -o kei-lime-pi.tgz "$KEI_RELEASES/kei-lime-pi/$KEI_LIME_PI_VERSION/haikeilabs-kei-lime-pi-${KEI_LIME_PI_VERSION}.tgz"; \
+    echo "$KEI_LIME_PI_SHA256  kei-lime-pi.tgz" | sha256sum -c -; \
+    mkdir -p /out/kei/bin /out/kei-lime-pi kp lp; \
+    tar -xzf kei-proxy.tar.gz -C kp; \
+    install -m 0755 kp/kei-proxy /out/kei/bin/kei-proxy; \
+    tar -xzf kei-lime-pi.tgz -C lp; \
+    cp -R lp/package/package.json lp/package/tool-manifest.v4.json lp/package/extensions lp/package/src /out/kei-lime-pi/; \
+    /out/kei/bin/kei-proxy --version | grep -qx "kei-proxy $KEI_PROXY_VERSION"
+
+# --- Pi, from the pinned lockfile. No install scripts run.
+FROM ${NODE_IMAGE} AS pi
+WORKDIR /opt/pi
+COPY images/agent/pi/package.json images/agent/pi/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+ && mkdir bin \
+ && ln -s ../node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js bin/pi
+
+# --- the sandbox image.
+FROM ${NODE_IMAGE}
+# bash for Pi's bash tool; fd and rg for Pi's file search. Then no package
+# manager is left: npm, npx, corepack and yarn are removed.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bash ca-certificates fd-find ripgrep \
+ && rm -rf /var/lib/apt/lists/* \
+ && ln -s /usr/bin/fdfind /usr/local/bin/fd \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
+COPY --from=kei /out/kei /opt/kei
+COPY --from=kei /out/kei-lime-pi /opt/kei-lime-pi
+COPY --from=pi /opt/pi /opt/pi
+# The agent's own instructions and skill, and the start script.
+COPY AGENTS.md /opt/agent/AGENTS.md
+COPY skill /opt/agent/skill
+COPY images/agent/start-pi /opt/agent/bin/start-pi
+# The strict guard (examples/strict-guard) is off. To turn it on, uncomment:
+# COPY examples/strict-guard/guard.ts examples/strict-guard/rules.ts examples/strict-guard/allow.txt /opt/agent/guard/
+
+# Everything under /opt is root's and read-only. /sandbox is the only
+# writable folder: Pi works in /sandbox/work, kei-proxy keeps its state and
+# socket in /sandbox/kei.
+RUN chown -R root:root /opt/agent /opt/kei /opt/kei-lime-pi /opt/pi \
+ && chmod -R u+rwX,go+rX,go-w /opt/agent /opt/kei /opt/kei-lime-pi /opt/pi \
+ && chmod 0755 /opt/agent/bin/start-pi /opt/kei/bin/kei-proxy \
+ && mkdir -p /sandbox \
+ && chown 1000:1000 /sandbox && chmod 0700 /sandbox \
+ && /opt/kei/bin/kei-proxy --version \
+ && node /opt/pi/bin/pi --version
+
+# node:*-slim's uid 1000. OpenShell runs the workload as 1000:1000.
+USER 1000:1000
+ENV HOME=/sandbox/home PATH=/opt/agent/bin:/usr/local/bin:/usr/bin:/bin
+WORKDIR /sandbox
+CMD ["/bin/sh"]

@@ -1,5 +1,3 @@
-.agent/
-out/
-tools/bin/
+.setup/
 node_modules/
 .env

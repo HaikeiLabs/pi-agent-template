@@ -1,0 +1,4 @@
+.git/
+.setup/
+**/node_modules/
+.env
