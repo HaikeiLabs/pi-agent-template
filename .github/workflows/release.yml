@@ -10,8 +10,10 @@ name: release
 # never pushed. A vX.Y.Z-rc.N tag makes a GitHub pre-release.
 #
 # AWS: the job runs in the `release` environment (v* tags only) and assumes
-# the role in its AWS_ROLE_ARN variable through GitHub OIDC. That role can push
-# to pi-agent and nothing else. No AWS secret is stored in this repository.
+# kei-pi-agent-publisher through GitHub OIDC, as kei-chat-harness assumes its
+# reviewer-image publisher. The role trusts only this repository's release
+# environment and can push to pi-agent and nothing else (HaikeiLabs/kei
+# infra/ecr-pi-agent-publisher.tf). No AWS secret or variable is needed.
 on:
   push:
     tags: ["v*"]
@@ -61,18 +63,9 @@ jobs:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
 
-      - name: Check AWS_ROLE_ARN
-        env:
-          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
-        run: |
-          if [ -z "$AWS_ROLE_ARN" ]; then
-            echo "::error::set AWS_ROLE_ARN on the release environment (the pi-agent publisher role)"
-            exit 1
-          fi
-
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: arn:aws:iam::726299224953:role/kei-pi-agent-publisher
           role-session-name: pi-agent-release
           aws-region: ${{ env.AWS_REGION }}
 
