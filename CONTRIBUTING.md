@@ -45,6 +45,27 @@ it before they run `./setup.sh`.
 - Every path is covered by `.github/CODEOWNERS`, so a code owner reviews each
   change. Merge only after an approval and green CI.
 
+## Releasing
+
+A release is a tag. Push a `v*` tag from `main` and `release.yml` does the
+rest: it builds the agent image for linux/amd64 and linux/arm64,
+smoke-tests both, pushes them to `public.ecr.aws/o1a1k4g0/pi-agent`, and
+attaches `IMAGE_DIGEST.txt` to the GitHub release.
+
+```sh
+git checkout main && git pull
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+- Use `vX.Y.Z`. A `vX.Y.Z-rc.N` tag makes a pre-release; cut the final
+  `vX.Y.Z` as its own tag, never by moving one.
+- Tags are immutable: the release refuses a tag that is already published.
+  To fix a release, cut a new tag.
+- If a tag's run failed before it pushed, rerun it from Actions → release →
+  Run workflow, with the tag.
+- Consumers pull by the digest in `IMAGE_DIGEST.txt`, never by tag.
+
 ## License
 
 MIT (see `LICENSE`). Don't add code or content that isn't MIT-compatible.
