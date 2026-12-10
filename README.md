@@ -26,6 +26,24 @@ kei-lime-pi, each pinned to a version and checksum. `start-pi`, the image's
 start script, starts kei-proxy and then runs Pi with kei-lime-pi as its only
 extension. You do not install either one yourself.
 
+### Pull the published image
+
+`./setup.sh` builds the image locally. Each release also publishes it, for
+linux/amd64 and linux/arm64, to `public.ecr.aws/o1a1k4g0/pi-agent`. Pull it
+by the digest in `IMAGE_DIGEST.txt` on the GitHub release, not by tag:
+
+```sh
+docker pull public.ecr.aws/o1a1k4g0/pi-agent@sha256:<digest>
+```
+
+To mirror it into Azure Container Registry:
+
+```sh
+az acr import --name <registry> \
+  --source public.ecr.aws/o1a1k4g0/pi-agent@sha256:<digest> \
+  --image pi-agent:<version>
+```
+
 ## Talk to Pi
 
 ```sh
